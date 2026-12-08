@@ -3,32 +3,23 @@ import { Link, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import {
   MapPin,
-  ShieldCheck,
   Radio,
   Square,
   AlertTriangle,
   CheckCircle2,
   Loader2,
-  Clock,
-  Lock,
-  Sun,
-  Moon,
 } from 'lucide-react';
 import { apiRequest, SOCKET_BASE_URL } from '../utils/api';
-import { Logo } from '../components/Logo';
 import { useTheme } from '../context/ThemeContext';
-import { formatAccuracy, formatCoord, formatDateTime, formatTimeRemaining } from '../utils/formatters';
+import { formatAccuracy, formatCoord, formatTimeRemaining } from '../utils/formatters';
 
 export function PublicSharePage() {
   const { token } = useParams();
-  const { theme, toggleTheme } = useTheme();
+  useTheme();
 
   const [linkState, setLinkState] = useState('loading'); // loading | active | invalid | expired | revoked
   const [linkInfo, setLinkInfo] = useState(null);
   const [linkError, setLinkError] = useState('');
-
-  const [displayName, setDisplayName] = useState('');
-  const [liveUpdates, setLiveUpdates] = useState(true);
 
   const [sharingPhase, setSharingPhase] = useState('idle'); // idle | requesting | active | stopped | denied | error
   const [statusMessage, setStatusMessage] = useState('');
@@ -102,8 +93,6 @@ export function PublicSharePage() {
       }
     }
 
-    if (!liveUpdates) return;
-
     const socket = io(SOCKET_BASE_URL, {
       auth: {
         role: 'recipient',
@@ -176,7 +165,7 @@ export function PublicSharePage() {
     }
   };
 
-  const handleShareLocation = () => {
+  const handleAllowLocation = () => {
     if (!navigator.geolocation) {
       setSharingPhase('error');
       setStatusMessage('Your browser does not support the Geolocation API.');
@@ -194,7 +183,6 @@ export function PublicSharePage() {
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
             accuracy: position.coords.accuracy,
-            displayName: displayName.trim() || undefined,
           };
 
           const res = await apiRequest(
@@ -208,11 +196,7 @@ export function PublicSharePage() {
           sessionIdRef.current = res.sessionId;
           setSessionData(res);
           setSharingPhase('active');
-          setStatusMessage(
-            liveUpdates
-              ? 'Location sharing is active with live updates.'
-              : 'Your current location was shared once.'
-          );
+          setStatusMessage('Live location sharing is active.');
 
           startLiveSocketAndWatch(res.sessionId, res.expiresAt);
         } catch (err) {
@@ -225,7 +209,7 @@ export function PublicSharePage() {
         if (geoError.code === geoError.PERMISSION_DENIED) {
           setSharingPhase('denied');
           setStatusMessage(
-            'Location permission was denied. We have not collected your location and will not attempt any alternative tracking method.'
+            'Location permission was denied. Your location was not collected.'
           );
         } else if (geoError.code === geoError.POSITION_UNAVAILABLE) {
           setSharingPhase('error');
@@ -246,6 +230,12 @@ export function PublicSharePage() {
     );
   };
 
+  const handleDenyLocation = () => {
+    stopLocalWatchers();
+    setSharingPhase('denied');
+    setStatusMessage('Location permission was denied. Your location was not collected.');
+  };
+
   const handleStopSharing = async () => {
     setStopping(true);
     const activeSessionId = sessionIdRef.current;
@@ -264,245 +254,141 @@ export function PublicSharePage() {
     } finally {
       setStopping(false);
       setSharingPhase('stopped');
-      setStatusMessage('Location sharing has been stopped. No further updates will be sent.');
+      setStatusMessage('Location sharing stopped. No further updates will be sent.');
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 px-4 py-6 sm:py-10 flex flex-col items-center justify-center">
-      <div className="w-full max-w-md space-y-4">
-        <div className="flex items-center justify-between">
-          <Logo size="md" showTagline />
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl shadow-slate-900/5 p-6 sm:p-7 space-y-5">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 px-4 py-6 flex flex-col items-center justify-center">
+      <div className="w-full max-w-[340px] space-y-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg overflow-hidden">
           {linkState === 'loading' ? (
-            <div className="py-12 flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-              <p className="text-sm">Verifying sharing link...</p>
+            <div className="px-6 py-10 flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+              <p className="text-sm">Verifying link...</p>
             </div>
           ) : linkState !== 'active' ? (
-            <div className="py-6 text-center space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
-                <AlertTriangle className="w-6 h-6" />
+            <div className="px-6 py-7 text-center space-y-3">
+              <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-5 h-5" />
               </div>
-              <div className="space-y-1.5">
-                <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                  {linkState === 'revoked'
-                    ? 'Link Revoked'
-                    : linkState === 'expired'
-                    ? 'Link Expired'
-                    : 'Invalid Sharing Link'}
+              <h1 className="text-base font-semibold text-slate-900 dark:text-white">
+                {linkState === 'revoked'
+                  ? 'Link Revoked'
+                  : linkState === 'expired'
+                  ? 'Link Expired'
+                  : 'Invalid Sharing Link'}
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{linkError}</p>
+            </div>
+          ) : sharingPhase === 'idle' ? (
+            <>
+              <div className="px-6 pt-6 pb-5 text-center space-y-2.5">
+                <div className="flex justify-center">
+                  <MapPin className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                </div>
+                <h1 className="text-[17px] leading-snug font-medium text-slate-900 dark:text-white">
+                  Allow <strong className="font-semibold">GeoPulse</strong> to access your current location?
                 </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{linkError}</p>
+                {linkInfo?.description && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {linkInfo.description} ({formatTimeRemaining(linkInfo.expiresAt)})
+                  </p>
+                )}
               </div>
-              <Link
-                to="/privacy"
-                className="inline-block text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                Read Privacy Policy
-              </Link>
+
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={handleAllowLocation}
+                  className="w-full py-3.5 text-[15px] font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 active:bg-slate-100 transition"
+                >
+                  Allow
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDenyLocation}
+                  className="w-full py-3.5 text-[15px] font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 active:bg-slate-100 transition"
+                >
+                  Deny
+                </button>
+              </div>
+            </>
+          ) : sharingPhase === 'requesting' ? (
+            <div className="px-6 py-8 text-center space-y-3">
+              <Loader2 className="w-6 h-6 animate-spin text-blue-600 mx-auto" />
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Waiting for browser location permission...
+              </p>
+            </div>
+          ) : sharingPhase === 'active' && sessionData ? (
+            <>
+              <div className="px-6 pt-6 pb-5 text-center space-y-3">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                  <Radio className="w-3.5 h-3.5 animate-pulse" />
+                  Location Sharing Active
+                </div>
+                <p className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                  {formatCoord(sessionData.latitude)}, {formatCoord(sessionData.longitude)} ({formatAccuracy(sessionData.accuracy)})
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {statusMessage}
+                </p>
+              </div>
+
+              <div className="border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={stopping}
+                  onClick={handleStopSharing}
+                  className="w-full py-3.5 text-[15px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition flex items-center justify-center gap-2"
+                >
+                  {stopping ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  )}
+                  Stop Sharing
+                </button>
+              </div>
+            </>
+          ) : sharingPhase === 'stopped' ? (
+            <div className="px-6 py-7 text-center space-y-2.5">
+              <CheckCircle2 className="w-7 h-7 text-slate-500 mx-auto" />
+              <h1 className="text-base font-medium text-slate-900 dark:text-white">
+                Sharing Stopped
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{statusMessage}</p>
             </div>
           ) : (
             <>
-              <div className="space-y-2 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
-                  <MapPin className="w-6 h-6" />
-                </div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                  Share Your Location
+              <div className="px-6 pt-6 pb-5 text-center space-y-2">
+                <MapPin className="w-6 h-6 text-slate-400 mx-auto" />
+                <h1 className="text-base font-medium text-slate-900 dark:text-white">
+                  {sharingPhase === 'denied' ? 'Permission Denied' : 'Location Unavailable'}
                 </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  An administrator has requested your current GPS location for the purpose below.
-                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{statusMessage}</p>
               </div>
-
-              {/* Request purpose card */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Requested Purpose
-                </div>
-                <p className="text-sm font-medium text-slate-900 dark:text-white">
-                  {linkInfo?.description}
-                </p>
-                <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>
-                    Expires {formatDateTime(linkInfo?.expiresAt)} ({formatTimeRemaining(linkInfo?.expiresAt)})
-                  </span>
-                </div>
-              </div>
-
-              {/* Idle / Denied / Error / Stopped pre-consent controls */}
-              {sharingPhase !== 'active' && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                      Display Label (optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="e.g., Alex (optional)"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
-                    <input
-                      type="checkbox"
-                      checked={liveUpdates}
-                      onChange={(e) => setLiveUpdates(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      <strong className="text-slate-900 dark:text-white block">
-                        Enable live location updates
-                      </strong>
-                      Keep updating coordinates automatically while this page remains open until you click Stop Sharing.
-                    </span>
-                  </label>
-
-                  {sharingPhase === 'denied' && (
-                    <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
-                      <strong>Permission Denied:</strong> {statusMessage}
-                    </div>
-                  )}
-
-                  {sharingPhase === 'error' && (
-                    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300">
-                      {statusMessage}
-                    </div>
-                  )}
-
-                  {sharingPhase === 'stopped' && (
-                    <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" />
-                      <span>{statusMessage}</span>
-                    </div>
-                  )}
-
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      disabled={sharingPhase === 'requesting'}
-                      onClick={handleShareLocation}
-                      className="w-full py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm shadow-lg shadow-blue-600/20 transition flex items-center justify-center gap-2"
-                    >
-                      {sharingPhase === 'requesting' ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Requesting Browser Permission...
-                        </>
-                      ) : (
-                        <>
-                          <MapPin className="w-4 h-4" />
-                          Share My Current Location
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled
-                      className="w-full py-2.5 px-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 text-xs font-medium cursor-not-allowed flex items-center justify-center gap-1.5"
-                    >
-                      <Square className="w-3.5 h-3.5" />
-                      Stop Sharing (Not Active)
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Active Sharing View */}
-              {sharingPhase === 'active' && sessionData && (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
-                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">
-                      <Radio className="w-4 h-4 animate-pulse" />
-                      <span>Location Sharing Active</span>
-                    </div>
-                    <p className="text-xs text-emerald-700/90 dark:text-emerald-300/90">
-                      {statusMessage}
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Coordinates</span>
-                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                        {formatCoord(sessionData.latitude)}, {formatCoord(sessionData.longitude)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Accuracy</span>
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {formatAccuracy(sessionData.accuracy)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Last Updated</span>
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {formatDateTime(sessionData.lastUpdatedAt)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Session ID</span>
-                      <span className="font-mono text-slate-600 dark:text-slate-400">
-                        {sessionData.sessionId}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={stopping}
-                    onClick={handleStopSharing}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-semibold text-sm shadow-lg shadow-rose-600/20 transition flex items-center justify-center gap-2"
-                  >
-                    {stopping ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Square className="w-4 h-4 fill-current" />
-                    )}
-                    Stop Sharing
-                  </button>
-                </div>
-              )}
-
-              {/* Privacy notice */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Your privacy matters:</strong> Your browser asks for explicit permission first. We do not collect your IP address, device fingerprint, or background location after you tap Stop Sharing.
-                  </span>
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="inline-flex items-center gap-1">
-                    <Lock className="w-3.5 h-3.5" />
-                    Encrypted HTTPS transport
-                  </span>
-                  <Link
-                    to="/privacy"
-                    className="text-blue-600 dark:text-blue-400 font-medium hover:underline"
-                  >
-                    Privacy Policy
-                  </Link>
-                </div>
+              <div className="border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={handleAllowLocation}
+                  className="w-full py-3.5 text-[15px] font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"
+                >
+                  Allow
+                </button>
               </div>
             </>
           )}
+        </div>
+
+        <div className="text-center">
+          <Link
+            to="/privacy"
+            className="text-[11px] text-slate-500 dark:text-slate-400 hover:underline"
+          >
+            Privacy Policy
+          </Link>
         </div>
       </div>
     </div>
